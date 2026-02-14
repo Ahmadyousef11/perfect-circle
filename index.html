@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Perfect Circle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Cairo', sans-serif;
+            touch-action: none;
+            overflow: hidden;
+            background-color: #fdf6e3;
+            color: #586e75;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        
+        #canvas-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .centered-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: none;
+            transition: all 0.3s ease;
+            z-index: 10;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .score-display {
+            font-size: 5rem;
+            font-weight: 900;
+            opacity: 0;
+            transform: scale(0.5);
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-shadow: 2px 2px 0px #fff, -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;
+        }
+
+        .score-display.show {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        .message {
+            font-size: 1.5rem;
+            margin-top: 10px;
+            font-weight: 700;
+            text-shadow: 1px 1px 0 #fff;
+        }
+
+        .instruction {
+            font-size: 1.2rem;
+            opacity: 0.7;
+            animation: pulse 2s infinite;
+        }
+
+        /* تنسيق عرض أفضل نتيجة */
+        .high-score-container {
+            position: absolute;
+            top: 20px;
+            left: 20px; 
+            font-size: 1.2rem;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.5);
+            padding: 8px 16px;
+            border-radius: 20px;
+            pointer-events: none;
+            color: #b58900;
+            transition: transform 0.2s;
+            z-index: 20;
+        }
+        
+        html[dir="ltr"] .high-score-container { left: 20px; right: auto; }
+        html[dir="rtl"] .high-score-container { right: 20px; left: auto; }
+
+        .high-score-container.updated {
+            transform: scale(1.2);
+            color: #22c55e;
+        }
+
+        /* تنسيق الشعار */
+        .school-logo {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 120px;
+            height: auto;
+            z-index: 20;
+            pointer-events: none;
+        }
+        
+        html[dir="rtl"] .school-logo { left: 20px; right: auto; }
+
+        /* زر اللغة */
+        .lang-btn {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: #fff;
+            border: 2px solid #b58900;
+            color: #b58900;
+            padding: 5px 15px;
+            border-radius: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 30;
+            font-family: 'Cairo', sans-serif;
+            transition: all 0.2s;
+        }
+        
+        .lang-btn:hover {
+            background: #b58900;
+            color: #fff;
+        }
+        
+        html[dir="rtl"] .lang-btn {
+            right: auto;
+            left: 20px;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.5; }
+            50% { opacity: 1; }
+            100% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <!-- الشعار -->
+        <img src="https://i.ibb.co/SwstfWwj/unnamed.png" class="school-logo" alt="School Logo">
+
+        <canvas id="drawingCanvas"></canvas>
+        
+        <!-- زر اللغة -->
+        <button id="lang-toggle" class="lang-btn">العربية</button>
+
+        <!-- عرض أفضل نتيجة -->
+        <div id="high-score-box" class="high-score-container">
+            <span id="high-score-label">Best:</span> <span id="high-score-value">0.0</span>%
+        </div>
+
+        <!-- واجهة التعليمات والنتيجة -->
+        <div id="ui-layer" class="centered-text">
+            <div id="instruction-text" class="instruction">Draw a circle around the dot</div>
+            <div id="score-container" class="hidden flex flex-col items-center">
+                <!-- النسبة في المحور -->
+                <div id="score-value" class="score-display text-gray-800"></div>
+                <div id="score-comment" class="message text-gray-600"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- إعدادات اللغة والترجمة ---
+        const translations = {
+            en: {
+                instruction: "Draw a circle around the dot",
+                best: "Best:",
+                comments: {
+                    legendary: "Legendary!",
+                    amazing: "Amazing!",
+                    excellent: "Excellent!",
+                    veryGood: "Very Good",
+                    notBad: "Not Bad",
+                    tryAgain: "Try Again",
+                    bad: "What is this?"
+                },
+                btnText: "العربية"
+            },
+            ar: {
+                instruction: "ارسم دائرة حول النقطة",
+                best: "أفضل رقم:",
+                comments: {
+                    legendary: "أسطوري!",
+                    amazing: "مذهل!",
+                    excellent: "ممتاز!",
+                    veryGood: "جيد جداً",
+                    notBad: "لا بأس",
+                    tryAgain: "حاول مجدداً",
+                    bad: "ما هذا الشكل؟"
+                },
+                btnText: "English"
+            }
+        };
+
+        let currentLang = 'en'; 
+        
+        // --- عناصر DOM ---
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+        const instructionText = document.getElementById('instruction-text');
+        const scoreContainer = document.getElementById('score-container');
+        const scoreValue = document.getElementById('score-value');
+        const scoreComment = document.getElementById('score-comment');
+        const highScoreValue = document.getElementById('high-score-value');
+        const highScoreLabel = document.getElementById('high-score-label');
+        const highScoreBox = document.getElementById('high-score-box');
+        const langBtn = document.getElementById('lang-toggle');
+
+        let points = [];
+        let isDrawing = false;
+        let isLocked = false;
+        
+        let highScore = parseFloat(localStorage.getItem('perfectCircleHighScore')) || 0;
+        highScoreValue.innerText = highScore.toFixed(1);
+
+        // --- نظام الصوت ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playTone(freq, type, duration, startTime = 0) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startTime);
+            
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime + startTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + startTime + duration);
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            osc.start(audioCtx.currentTime + startTime);
+            osc.stop(audioCtx.currentTime + startTime + duration);
+        }
+
+        function playSuccessSound() {
+            playTone(400, 'sine', 0.1, 0);
+            playTone(600, 'sine', 0.2, 0.1);
+        }
+
+        function playHighScoreSound() {
+            playTone(523.25, 'triangle', 0.1, 0); 
+            playTone(659.25, 'triangle', 0.1, 0.1); 
+            playTone(783.99, 'triangle', 0.1, 0.2); 
+            playTone(1046.50, 'triangle', 0.4, 0.3); 
+        }
+
+        // --- دوال اللغة ---
+        function toggleLanguage() {
+            currentLang = currentLang === 'en' ? 'ar' : 'en';
+            updateLanguageUI();
+        }
+
+        function updateLanguageUI() {
+            const t = translations[currentLang];
+            document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
+            document.documentElement.lang = currentLang;
+            
+            langBtn.innerText = t.btnText;
+            highScoreLabel.innerText = t.best;
+            
+            if (!isLocked) {
+                instructionText.innerText = t.instruction;
+            }
+        }
+
+        langBtn.addEventListener('click', (e) => {
+            e.stopPropagation(); 
+            toggleLanguage();
+        });
+
+        // --- منطق اللعبة ---
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            drawCenterDot();
+        }
+        window.addEventListener('resize', resizeCanvas);
+        
+        function drawCenterDot() {
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            
+            ctx.beginPath();
+            ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+            ctx.fillStyle = '#93a1a1';
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(147, 161, 161, 0.3)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        setTimeout(resizeCanvas, 100);
+
+        function startDrawing(e) {
+            if (e.target === langBtn) return; 
+            
+            if (isLocked) {
+                resetGame();
+                return;
+            }
+
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            isDrawing = true;
+            points = [];
+            
+            instructionText.style.opacity = '0';
+            scoreValue.classList.remove('show');
+            scoreComment.innerHTML = '';
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawCenterDot();
+            
+            const { x, y } = getPos(e);
+            points.push({ x, y });
+        }
+
+        function draw(e) {
+            if (!isDrawing || isLocked) return;
+
+            const { x, y } = getPos(e);
+            const lastPoint = points[points.length - 1];
+            const dist = Math.hypot(x - lastPoint.x, y - lastPoint.y);
+            
+            if (dist > 2) {
+                // رسم قطعة صغيرة من الخط
+                ctx.beginPath();
+                ctx.moveTo(lastPoint.x, lastPoint.y);
+                ctx.lineTo(x, y);
+                
+                // حساب اللون بناءً على الزاوية (قوس قزح)
+                const cx = canvas.width / 2;
+                const cy = canvas.height / 2;
+                // حساب الزاوية بالدرجات
+                const angle = Math.atan2(y - cy, x - cx) * (180 / Math.PI);
+                // تدوير الألوان لتبدأ بشكل جميل
+                const hue = angle + 180; 
+                
+                ctx.strokeStyle = `hsl(${hue}, 70%, 50%)`;
+                ctx.lineWidth = 6;
+                ctx.stroke();
+
+                points.push({ x, y });
+                checkClosure(x, y);
+            }
+        }
+
+        function stopDrawing() {
+            if (!isDrawing) return;
+            isDrawing = false;
+            
+            if (points.length < 20 && !isLocked) {
+                 resetGame();
+            }
+        }
+
+        function getPos(e) {
+            if (e.touches && e.touches.length > 0) {
+                return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+            return { x: e.clientX, y: e.clientY };
+        }
+
+        function checkClosure(currentX, currentY) {
+            if (points.length < 50) return;
+
+            const startPoint = points[0];
+            const distanceToStart = Math.hypot(currentX - startPoint.x, currentY - startPoint.y);
+
+            if (distanceToStart < 25) {
+                finishCircle();
+            }
+        }
+
+        function finishCircle() {
+            isDrawing = false;
+            isLocked = true;
+            
+            // إغلاق الدائرة بلون النقطة الأخيرة
+            const lastPoint = points[points.length-1];
+            const startPoint = points[0];
+            ctx.beginPath();
+            ctx.moveTo(lastPoint.x, lastPoint.y);
+            ctx.lineTo(startPoint.x, startPoint.y);
+            ctx.stroke();
+
+            const score = calculateScore();
+            showResult(score);
+        }
+
+        function calculateScore() {
+            if (points.length === 0) return 0;
+
+            let sumX = 0, sumY = 0;
+            points.forEach(p => { sumX += p.x; sumY += p.y; });
+            const centerX = sumX / points.length;
+            const centerY = sumY / points.length;
+
+            let totalRadius = 0;
+            points.forEach(p => { totalRadius += Math.hypot(p.x - centerX, p.y - centerY); });
+            const avgRadius = totalRadius / points.length;
+
+            let totalDeviation = 0;
+            points.forEach(p => {
+                const currentRadius = Math.hypot(p.x - centerX, p.y - centerY);
+                totalDeviation += Math.abs(currentRadius - avgRadius);
+            });
+
+            // معادلة تقريبية لحساب النسبة المئوية
+            const avgDeviation = totalDeviation / points.length;
+            let percentage = 100 * (1 - (avgDeviation / avgRadius) * 2.5);
+            
+            if (percentage < 0) percentage = 0;
+            if (percentage > 100) percentage = 100;
+            
+            return parseFloat(percentage.toFixed(1));
+        }
+
+        function showResult(score) {
+            scoreValue.innerText = score + '%';
+            const t = translations[currentLang].comments;
+            
+            let isNewRecord = false;
+
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('perfectCircleHighScore', highScore);
+                highScoreValue.innerText = highScore.toFixed(1);
+                
+                highScoreBox.classList.add('updated');
+                setTimeout(() => highScoreBox.classList.remove('updated'), 1000);
+                isNewRecord = true;
+            }
+
+            if (isNewRecord && score > 50) {
+                playHighScoreSound();
+            } else {
+                playSuccessSound();
+            }
+
+            let comment = "";
+            let colorClass = "";
+
+            if (score >= 98) { comment = t.legendary; colorClass = "text-green-600"; }
+            else if (score >= 95) { comment = t.amazing; colorClass = "text-green-500"; }
+            else if (score >= 90) { comment = t.excellent; colorClass = "text-lime-500"; }
+            else if (score >= 80) { comment = t.veryGood; colorClass = "text-yellow-500"; }
+            else if (score >= 70) { comment = t.notBad; colorClass = "text-orange-500"; }
+            else if (score >= 50) { comment = t.tryAgain; colorClass = "text-red-500"; }
+            else { comment = t.bad; colorClass = "text-red-700"; }
+
+            scoreValue.className = `score-display ${colorClass} show`;
+            scoreComment.innerText = comment;
+            scoreComment.className = `message ${colorClass}`;
+            
+            scoreContainer.classList.remove('hidden');
+        }
+
+        function resetGame() {
+            isDrawing = false;
+            isLocked = false;
+            points = [];
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawCenterDot();
+            
+            scoreValue.classList.remove('show');
+            scoreComment.innerText = '';
+            instructionText.style.opacity = '0.7';
+            instructionText.innerText = translations[currentLang].instruction;
+        }
+
+        // مستمعات الأحداث
+        canvas.addEventListener('mousedown', startDrawing);
+        window.addEventListener('mousemove', draw);
+        window.addEventListener('mouseup', stopDrawing);
+
+        canvas.addEventListener('touchstart', (e) => { 
+            if(e.target !== langBtn) e.preventDefault(); 
+            startDrawing(e); 
+        }, {passive: false});
+        window.addEventListener('touchmove', (e) => { 
+            if(e.target !== langBtn) e.preventDefault();
+            draw(e); 
+        }, {passive: false});
+        window.addEventListener('touchend', stopDrawing);
+
+        document.addEventListener('click', (e) => {
+            if (isLocked && e.target !== canvas && e.target !== langBtn) {
+                resetGame();
+            }
+        });
+
+    </script>
+</body>
+</html>
